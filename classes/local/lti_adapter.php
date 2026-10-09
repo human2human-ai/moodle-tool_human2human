@@ -34,8 +34,18 @@ namespace tool_human2human\local;
  * @license     https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class lti_adapter {
-    /** @var string Where Dynamic Registration starts when the admin has not set another. */
-    const DEFAULT_REGISTRATION_URL = 'https://app.human2human.ai/lti/1.3/register/';
+    /**
+     * Where Dynamic Registration starts when the admin has not set another.
+     *
+     * On the launch host, not the application one: find_type() recognises the
+     * registered tool by this URL's host, and what Moodle stores as the type's
+     * tooldomain comes from the launch URL Human2Human registers (LTI_DOMAIN).
+     * Both hosts serve this endpoint, so pairing would appear to work from
+     * either and then never be found again.
+     *
+     * @var string
+     */
+    const DEFAULT_REGISTRATION_URL = 'https://lti.human2human.ai/lti/1.3/register/';
 
     /** @var string The custom parameter Human2Human sends its team name in. */
     const TEAM_CUSTOM_PARAMETER = 'human2human_team';
