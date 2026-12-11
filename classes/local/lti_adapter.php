@@ -37,11 +37,11 @@ class lti_adapter {
     /**
      * Where Dynamic Registration starts when the admin has not set another.
      *
-     * On the launch host, not the application one: find_type() recognises the
-     * registered tool by this URL's host, and what Moodle stores as the type's
-     * tooldomain comes from the launch URL Human2Human registers (LTI_DOMAIN).
-     * Both hosts serve this endpoint, so pairing would appear to work from
-     * either and then never be found again.
+     * On the launch host, not the application one. What Moodle stores as the
+     * type's tooldomain comes from the launch URL Human2Human registers
+     * (LTI_DOMAIN), whichever of its hosts pairing started on. find_types()
+     * no longer depends on the two matching, but keeping them equal means a
+     * tool registered without the team marker is still found.
      *
      * @var string
      */
@@ -139,18 +139,49 @@ class lti_adapter {
      * @return \stdClass[]
      */
     private static function find_types(): array {
+        global $DB;
+
+        [$where, $params] = self::ours_sql('t');
+        return $DB->get_records_sql("SELECT t.* FROM {lti_types} t WHERE $where ORDER BY t.id DESC", $params);
+    }
+
+    /**
+     * The WHERE condition that picks our site-level LTI 1.3 tool types.
+     *
+     * A type is ours when either holds:
+     * - its tooldomain is the Registration URL's host, which also covers tools
+     *   registered by hand or before Human2Human sent the team marker;
+     * - its custom parameters carry TEAM_CUSTOM_PARAMETER, which Human2Human
+     *   sends with every registration. That one does not depend on the host:
+     *   Human2Human registers its launch host whichever host pairing started
+     *   on, so the two can differ, and some 1.0.0 packages started on
+     *   app.human2human.ai for a tool stored under lti.human2human.ai.
+     *
+     * The marker matches a tool from any Human2Human, so a site paired with two
+     * of them at once (a developer's) sees both as ours.
+     *
+     * @param string $alias The alias of {lti_types} in the query.
+     * @return array [sql, params]
+     */
+    private static function ours_sql(string $alias): array {
         global $CFG, $DB, $SITE;
         require_once($CFG->dirroot . '/mod/lti/locallib.php');
 
+        $params = [
+            'ours_ltiversion' => LTI_VERSION_1P3,
+            'ours_site' => $SITE->id,
+            'ours_configname' => 'customparameters',
+            'ours_marker' => '%' . $DB->sql_like_escape(self::TEAM_CUSTOM_PARAMETER . '=') . '%',
+        ];
+        $marker = "EXISTS (SELECT 1 FROM {lti_types_config} ours_c
+                            WHERE ours_c.typeid = $alias.id AND ours_c.name = :ours_configname
+                                  AND " . $DB->sql_like('ours_c.value', ':ours_marker') . ")";
         $domain = self::tool_domain();
-        if ($domain === null) {
-            return [];
+        if ($domain !== null) {
+            $params['ours_domain'] = $domain;
+            $marker = "($alias.tooldomain = :ours_domain OR $marker)";
         }
-        return $DB->get_records('lti_types', [
-            'tooldomain' => $domain,
-            'ltiversion' => LTI_VERSION_1P3,
-            'course' => $SITE->id,
-        ], 'id DESC');
+        return ["$alias.ltiversion = :ours_ltiversion AND $alias.course = :ours_site AND $marker", $params];
     }
 
     /**
@@ -180,33 +211,24 @@ class lti_adapter {
     /**
      * Course activities that launch Human2Human, a page at a time.
      *
-     * Matched by tool domain rather than type id, so activities created under an
-     * earlier registration of the same Human2Human are listed too.
+     * Matched against every tool type of ours rather than one type id, so
+     * activities created under an earlier registration are listed too.
      *
      * @param int $from First record, for paging.
      * @param int $limit Records per page.
      * @return array [total, records with cmid, name, courseid, coursename, timecreated]
      */
     public static function linked_activities(int $from = 0, int $limit = 0): array {
-        global $CFG, $DB, $SITE;
-        require_once($CFG->dirroot . '/mod/lti/locallib.php');
+        global $DB;
 
-        $domain = self::tool_domain();
-        if ($domain === null) {
-            return [0, []];
-        }
-        $params = [
-            'domain' => $domain,
-            'ltiversion' => LTI_VERSION_1P3,
-            'site' => $SITE->id,
-            'modname' => 'lti',
-        ];
+        [$ours, $params] = self::ours_sql('t');
+        $params['modname'] = 'lti';
         $fromwhere = "FROM {lti} l
                        JOIN {lti_types} t ON t.id = l.typeid
                        JOIN {course} c ON c.id = l.course
                        JOIN {modules} m ON m.name = :modname
                        JOIN {course_modules} cm ON cm.module = m.id AND cm.instance = l.id
-                      WHERE t.tooldomain = :domain AND t.ltiversion = :ltiversion AND t.course = :site
+                      WHERE $ours
                             AND cm.deletioninprogress = 0";
 
         $total = $DB->count_records_sql("SELECT COUNT(1) $fromwhere", $params);

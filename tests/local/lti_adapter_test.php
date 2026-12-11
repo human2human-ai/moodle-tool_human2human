@@ -156,6 +156,41 @@ final class lti_adapter_test extends \advanced_testcase {
         $this->assertEquals(LTI_COURSEVISIBLE_PRECONFIGURED, $untouched->coursevisible);
     }
 
+    public function test_find_type_recognises_our_team_marker_on_another_host(): void {
+        global $DB;
+        $this->resetAfterTest();
+        // Pairing started on the application host; Human2Human registered its
+        // launch host. What some 1.0.0 packages left behind.
+        set_config('registrationurl', 'https://app.h2h.example.net/lti/1.3/register/', 'tool_human2human');
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+
+        $unmarked = $this->create_registered_type('https://lti.h2h.example.net/lti/1.3/launch/');
+        $this->assertNull(lti_adapter::find_type(), 'without the marker, another host is not ours');
+        $DB->set_field('lti_types', 'clientid', 'test-client-unmarked', ['id' => $unmarked]);
+
+        $other = $this->create_registered_type('https://notus.example.org/lti/launch', "team=North\n");
+        $ours = $this->create_registered_type(
+            'https://lti.h2h.example.net/lti/1.3/launch/?v=2',
+            "human2human_team=North High\n"
+        );
+        $found = lti_adapter::find_type();
+        $this->assertNotNull($found);
+        $this->assertEquals($ours, $found->id);
+        $this->assertTrue(lti_adapter::finish_setup());
+
+        $generator->create_module('lti', ['course' => $course->id, 'typeid' => $ours, 'name' => 'Ours']);
+        $generator->create_module('lti', ['course' => $course->id, 'typeid' => $other, 'name' => 'Not ours']);
+        [$total, $records] = lti_adapter::linked_activities();
+        $this->assertSame(1, $total);
+        $this->assertSame('Ours', $records[0]->name);
+
+        $this->assertTrue(lti_adapter::unpair());
+        $this->assertFalse($DB->record_exists('lti_types', ['id' => $ours]));
+        $this->assertTrue($DB->record_exists('lti_types', ['id' => $unmarked]), 'an unmarked tool on another host stays');
+        $this->assertTrue($DB->record_exists('lti_types', ['id' => $other]), 'another vendor tool must survive');
+    }
+
     public function test_finish_setup_activates_the_tool_and_is_idempotent(): void {
         global $CFG;
         require_once($CFG->dirroot . '/mod/lti/locallib.php');

@@ -6,6 +6,21 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-11
+
+### Fixed
+
+- Pairing with the hosted Human2Human finishes again. Some 1.0.0 packages
+  started pairing at `app.human2human.ai` while Human2Human registers its tool
+  at `lti.human2human.ai`, so the pairing completed but the Human2Human page
+  never found the tool: it stayed pending, out of the activity chooser, and the
+  page kept saying the site was not registered. The default Registration URL is
+  `https://lti.human2human.ai/lti/1.3/register/`, and the plugin now also
+  recognises its tool by the Human2Human team the registration names, whatever
+  host the tool launches from. A site that paired with an affected package
+  finishes on its own after upgrading, even with an address saved under
+  Advanced: open the Human2Human page or select **Check pairing**.
+
 ## [1.0.0] - 2026-10-09
 
 ### Added

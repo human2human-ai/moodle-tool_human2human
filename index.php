@@ -116,9 +116,9 @@ $waiting = '';
 $waitingshown = false;
 if ($stage === 1 && $ltienabled) {
     // Which Human2Human to connect to, collapsed: only developers, staging sites
-    // and private installations change it. Offered only before connecting,
-    // because find_type() recognises the tool by this URL's host, so changing it
-    // afterwards would orphan the registered tool.
+    // and private installations change it. Offered only before connecting:
+    // find_type() recognises a tool registered without the team marker by this
+    // URL's host, so changing it afterwards could orphan that tool.
     $form = new \tool_human2human\form\registrationurl_form($pageurl);
     if ($data = $form->get_data()) {
         $url = (string) $data->registrationurl;
